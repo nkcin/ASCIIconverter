@@ -34,8 +34,7 @@ export type EffectType =
   | 'invert'
   | 'led'
   | 'grain'
-  | 'noise'
-  | 'half-tone';
+  | 'noise';
 
 /**
  * Source media types
@@ -70,7 +69,7 @@ export type ColorPalette = '1bit' | 'gameboy' | 'sepia' | 'custom';
 /**
  * Export format
  */
-export type ExportFormat = 'png' | 'jpg' | 'gif' | 'mp4' | 'webm' | 'svg' | 'text';
+export type ExportFormat = 'png' | 'jpg' | 'svg' | 'text';
 
 /**
  * Complete settings interface for all effects
@@ -400,7 +399,7 @@ export const PRESETS: Preset[] = [
 
 export const ASCII_STANDARD = ' .:-=+*#%@';
 export const ASCII_EXTENDED = " .':,;clodxkO0KXNWM";
-export const ASCII_BLOCKS = ' .:-=+*#%@';
+export const ASCII_BLOCKS = ' \u2591\u2592\u2593\u2588';
 
 /**
  * Get character set string by type
@@ -485,43 +484,43 @@ export const SLIDER_PARAMS: SliderParam[] = [
   // Grid
   { key: 'cellSize', label: 'Cell Size', min: 2, max: 32, step: 1 },
   { key: 'spacing', label: 'Spacing', min: 0.5, max: 1.5, step: 0.1 },
-  
+
   // Adjustments
   { key: 'brightness', label: 'Brightness', min: -100, max: 100, step: 1 },
   { key: 'contrast', label: 'Contrast', min: -100, max: 100, step: 1 },
   { key: 'threshold', label: 'Threshold', min: 0, max: 1, step: 0.01 },
-  
+
   // Pixel Sorting
   { key: 'sortThreshold', label: 'Sort Threshold', min: 0, max: 1, step: 0.01, showFor: ['pixel-sorting'] },
-  
+
   // VHS Glitch
   { key: 'trackingNoise', label: 'Tracking Noise', min: 0, max: 1, step: 0.01, showFor: ['vhs-glitch'] },
   { key: 'trackingSpeed', label: 'Tracking Speed', min: 0.1, max: 5, step: 0.1, showFor: ['vhs-glitch'] },
   { key: 'colorBleed', label: 'Color Bleed', min: 0, max: 1, step: 0.01, showFor: ['vhs-glitch'] },
   { key: 'warpIntensity', label: 'Warp', min: 0, max: 1, step: 0.01, showFor: ['vhs-glitch'] },
   { key: 'jitterAmount', label: 'Jitter', min: 0, max: 1, step: 0.01, showFor: ['vhs-glitch'] },
-  
+
   // Matrix Rain
   { key: 'speed', label: 'Speed', min: 0.1, max: 5, step: 0.1, showFor: ['matrix-rain'] },
   { key: 'trailLength', label: 'Trail Length', min: 4, max: 50, step: 1, showFor: ['matrix-rain'] },
   { key: 'glow', label: 'Glow', min: 0, max: 1, step: 0.01, showFor: ['matrix-rain'] },
   { key: 'randomization', label: 'Randomization', min: 0, max: 1, step: 0.01, showFor: ['matrix-rain'] },
   { key: 'fxOpacity', label: 'Effect Opacity', min: 0, max: 1, step: 0.01 },
-  
+
   // Halftone
   { key: 'dotSize', label: 'Dot Size', min: 1, max: 16, step: 1, showFor: ['halftone', 'halftone-cmyk', 'halftone-dots'] },
   { key: 'dotAngle', label: 'Dot Angle', min: 0, max: 90, step: 1, showFor: ['halftone', 'halftone-cmyk'] },
-  
+
   // Grain/Noise
   { key: 'grainIntensity', label: 'Grain Intensity', min: 0, max: 1, step: 0.01, showFor: ['grain'] },
   { key: 'grainSize', label: 'Grain Size', min: 0.5, max: 3, step: 0.1, showFor: ['grain'] },
   { key: 'noiseIntensity', label: 'Noise Intensity', min: 0, max: 1, step: 0.01, showFor: ['noise'] },
-  
+
   // Post-processing
   { key: 'scanlineIntensity', label: 'Scanline Intensity', min: 0, max: 0.5, step: 0.01 },
   { key: 'blur', label: 'Blur', min: 0, max: 10, step: 0.1 },
   { key: 'backgroundOpacity', label: 'Background Opacity', min: 0, max: 1, step: 0.01 },
-  
+
   // Export
   { key: 'quality', label: 'Quality', min: 1, max: 100, step: 1 },
 ];

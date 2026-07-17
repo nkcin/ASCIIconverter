@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=JetBrains+Mono:wght@300;400;500&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -25,6 +23,11 @@
    ======================================== */
 * {
   box-sizing: border-box;
+}
+
+:focus-visible {
+  outline: 1px solid var(--term-accent);
+  outline-offset: 2px;
 }
 
 html {
@@ -116,7 +119,7 @@ body {
 .theme-vt320 .text-term-text,
 .theme-vt320 .text-term-text-bright,
 .theme-vt320 .text-term-accent {
-  text-shadow: 
+  text-shadow:
     0 0 2px rgba(255, 176, 0, 0.8),
     0 0 4px rgba(255, 176, 0, 0.4),
     0 0 8px rgba(255, 176, 0, 0.2);
@@ -138,7 +141,7 @@ body {
 .theme-cassette .text-term-text,
 .theme-cassette .text-term-text-bright,
 .theme-cassette .text-term-accent {
-  text-shadow: 
+  text-shadow:
     0 0 2px rgba(0, 255, 65, 0.9),
     0 0 4px rgba(0, 255, 65, 0.5),
     0 0 10px rgba(0, 255, 65, 0.3);
@@ -181,7 +184,7 @@ body {
 .theme-coldwar .text-term-text,
 .theme-coldwar .text-term-text-bright,
 .theme-coldwar .text-term-accent {
-  text-shadow: 
+  text-shadow:
     0 0 1px rgba(0, 255, 65, 0.9),
     0 0 3px rgba(0, 255, 65, 0.6),
     0 0 6px rgba(0, 255, 65, 0.3);
@@ -218,7 +221,7 @@ body {
 }
 
 .text-glow {
-  text-shadow: 
+  text-shadow:
     0 0 4px currentColor,
     0 0 8px currentColor;
 }
@@ -227,8 +230,8 @@ body {
    Button Styles
    ======================================== */
 .btn-terminal {
-  @apply px-4 py-2 border border-term-border text-term-text-dim 
-         hover:border-term-text hover:text-term-text-bright 
+  @apply px-4 py-2 border border-term-border text-term-text-dim
+         hover:border-term-text hover:text-term-text-bright
          transition-colors duration-150 font-mono text-sm uppercase tracking-wide;
 }
 
@@ -244,7 +247,7 @@ body {
    Input Styles
    ======================================== */
 .input-terminal {
-  @apply bg-transparent border border-term-border text-term-text-bright 
+  @apply bg-transparent border border-term-border text-term-text-bright
          placeholder-term-text-dim focus:border-term-text-dim focus:outline-none
          px-3 py-2 font-mono text-sm;
 }
@@ -268,7 +271,7 @@ body {
    Checkbox/Radio Styles
    ======================================== */
 .checkbox-terminal {
-  @apply appearance-none w-4 h-4 border border-term-border bg-transparent 
+  @apply appearance-none w-4 h-4 border border-term-border bg-transparent
          checked:bg-term-text-bright checked:border-term-text-bright
          cursor-pointer accent-term-text-bright;
 }
@@ -290,12 +293,23 @@ body {
 }
 
 @keyframes slideInBottom {
-  from { 
+  from {
     opacity: 0;
     transform: translateY(20px);
   }
-  to { 
+  to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

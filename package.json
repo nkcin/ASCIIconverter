@@ -1,17 +1,29 @@
 {
-  "name": "grainrad-clone",
+  "name": "ascii-converter",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "description": "A local-first browser editor for ASCII, dithering, halftone, glitch, and retro visual effects.",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nkcbuilds/ASCIIconverter.git"
+  },
+  "bugs": {
+    "url": "https://github.com/nkcbuilds/ASCIIconverter/issues"
+  },
+  "homepage": "https://github.com/nkcbuilds/ASCIIconverter#readme",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
     "dev": "vite",
+    "typecheck": "tsc -b --pretty false",
     "build": "tsc -b && vite build",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
+    "check": "npm run lint && npm run build",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@types/three": "^0.182.0",
-    "framer-motion": "^11.15.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "three": "^0.182.0"
@@ -20,8 +32,8 @@
     "@eslint/js": "^9.17.0",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
+    "@types/three": "^0.182.0",
     "@vitejs/plugin-react": "^4.3.4",
-    "@webgpu/types": "^0.1.69",
     "autoprefixer": "^10.4.20",
     "eslint": "^9.17.0",
     "eslint-plugin-react-hooks": "^5.0.0",

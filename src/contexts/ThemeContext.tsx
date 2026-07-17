@@ -1,54 +1,33 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { isThemeType, ThemeContext, THEMES, ThemeType } from './theme';
 
-export type ThemeType = 'default' | 'vt320' | 'cassette' | 'coldwar';
-
-interface ThemeContextType {
-    theme: ThemeType;
-    setTheme: (theme: ThemeType) => void;
-    themes: { id: ThemeType; name: string; description: string }[];
-}
-
-const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
-
-const themes: { id: ThemeType; name: string; description: string }[] = [
-    { id: 'default', name: 'Monochrome', description: 'Clean grayscale terminal' },
-    { id: 'vt320', name: 'VT320', description: 'Amber phosphor CRT' },
-    { id: 'cassette', name: 'Cassette', description: 'Green terminal with vignette' },
-    { id: 'coldwar', name: 'Cold War', description: 'Radar grid aesthetic' },
-];
+const STORAGE_KEY = 'grainrad-theme';
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
     const [theme, setTheme] = useState<ThemeType>(() => {
-        if (typeof window !== 'undefined') {
-            return (localStorage.getItem('grainrad-theme') as ThemeType) || 'default';
+        try {
+            const storedTheme = localStorage.getItem(STORAGE_KEY);
+            return isThemeType(storedTheme) ? storedTheme : 'default';
+        } catch {
+            return 'default';
         }
-        return 'default';
     });
 
     useEffect(() => {
-        // Remove all theme classes
         document.body.classList.remove('theme-vt320', 'theme-cassette', 'theme-coldwar');
+        if (theme !== 'default') document.body.classList.add(`theme-${theme}`);
 
-        // Add the current theme class if not default
-        if (theme !== 'default') {
-            document.body.classList.add(`theme-${theme}`);
+        try {
+            localStorage.setItem(STORAGE_KEY, theme);
+        } catch {
+            // Storage can be disabled in private or locked-down browser contexts.
         }
-
-        // Persist to localStorage
-        localStorage.setItem('grainrad-theme', theme);
     }, [theme]);
 
     return (
-        <ThemeContext.Provider value={{ theme, setTheme, themes }}>
+        <ThemeContext.Provider value={{ theme, setTheme, themes: THEMES }}>
             {children}
         </ThemeContext.Provider>
     );
-}
-
-export function useTheme() {
-    const context = useContext(ThemeContext);
-    if (context === undefined) {
-        throw new Error('useTheme must be used within a ThemeProvider');
-    }
-    return context;
 }

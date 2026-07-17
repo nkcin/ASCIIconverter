@@ -1,102 +1,127 @@
-import { useState, useCallback } from 'react';
-import { LeftSidebar } from './LeftSidebar';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { BottomBar } from './BottomBar';
 import { Canvas } from './Canvas';
-import { ModelViewer } from './ModelViewer';
+import { LeftSidebar } from './LeftSidebar';
 import { RightSidebar } from './RightSidebar';
 import { TopBar } from './TopBar';
-import { BottomBar } from './BottomBar';
-import { EffectType, EffectSettings, DEFAULT_SETTINGS, Preset, SourceType } from '../types/effects';
+import {
+    DEFAULT_SETTINGS,
+    EffectSettings,
+    EffectType,
+    getCharacterSet,
+    Preset,
+    SourceType,
+} from '../types/effects';
 
 export type PreviewMode = 'processed' | 'split' | 'original';
+
+type CanvasGetter = () => HTMLCanvasElement | null;
+
+const ModelViewer = lazy(() => import('./ModelViewer').then((module) => ({ default: module.ModelViewer })));
 
 export function Editor() {
     const [sourceImage, setSourceImage] = useState<string | null>(null);
     const [sourceType, setSourceType] = useState<SourceType>(null);
     const [activeEffect, setActiveEffect] = useState<EffectType>('ascii');
-    const [settings, setSettings] = useState<EffectSettings>(DEFAULT_SETTINGS);
+    const [settings, setSettings] = useState<EffectSettings>({ ...DEFAULT_SETTINGS });
     const [isProcessing, setIsProcessing] = useState(false);
     const [fps, setFps] = useState(0);
     const [zoom, setZoom] = useState(100);
     const [previewMode, setPreviewMode] = useState<PreviewMode>('processed');
-    const [exportCanvas, setExportCanvas] = useState<(() => HTMLCanvasElement | null) | null>(null);
+    const [inputError, setInputError] = useState<string | null>(null);
+    const sourceUrlRef = useRef<string | null>(null);
+    const exportCanvasRef = useRef<CanvasGetter | null>(null);
+
+    const revokeSourceUrl = useCallback(() => {
+        if (sourceUrlRef.current) {
+            URL.revokeObjectURL(sourceUrlRef.current);
+            sourceUrlRef.current = null;
+        }
+    }, []);
+
+    useEffect(() => revokeSourceUrl, [revokeSourceUrl]);
 
     const handleFileSelect = useCallback((file: File) => {
-        const url = URL.createObjectURL(file);
-        
-        // Detect file type
-        if (file.name.endsWith('.glb') || file.name.endsWith('.gltf')) {
-            setSourceType('model');
+        const extension = file.name.toLowerCase().split('.').pop() ?? '';
+        let nextSourceType: Exclude<SourceType, null> | null = null;
+
+        if (extension === 'glb' || extension === 'gltf') {
+            nextSourceType = 'model';
         } else if (file.type.startsWith('video/')) {
-            setSourceType('video');
-        } else {
-            setSourceType('image');
+            nextSourceType = 'video';
+        } else if (file.type.startsWith('image/')) {
+            nextSourceType = 'image';
         }
+
+        if (!nextSourceType) {
+            setInputError('Unsupported file. Choose an image, video, GLB, or embedded glTF file.');
+            return;
+        }
+
+        revokeSourceUrl();
+        const url = URL.createObjectURL(file);
+        sourceUrlRef.current = url;
+        setInputError(null);
+        setSourceType(nextSourceType);
         setSourceImage(url);
-    }, []);
+        setFps(0);
+    }, [revokeSourceUrl]);
 
     const handleWebcam = useCallback(() => {
+        revokeSourceUrl();
+        setInputError(null);
         setSourceType('webcam');
         setSourceImage('webcam');
-    }, []);
+        setFps(0);
+    }, [revokeSourceUrl]);
 
     const handleReset = useCallback(() => {
-        if (sourceImage && sourceImage !== 'webcam') {
-            URL.revokeObjectURL(sourceImage);
-        }
+        revokeSourceUrl();
         setSourceImage(null);
         setSourceType(null);
-        setSettings(DEFAULT_SETTINGS);
+        setActiveEffect('ascii');
+        setSettings({ ...DEFAULT_SETTINGS });
         setPreviewMode('processed');
-    }, [sourceImage]);
+        setZoom(100);
+        setFps(0);
+        setIsProcessing(false);
+        setInputError(null);
+        exportCanvasRef.current = null;
+    }, [revokeSourceUrl]);
 
     const handlePresetSelect = useCallback((preset: Preset) => {
         setActiveEffect(preset.effect);
-        setSettings((prev) => ({ ...prev, ...preset.settings }));
+        setSettings((current) => ({ ...current, ...preset.settings }));
     }, []);
 
-    const handleExport = useCallback((format: EffectSettings['format']) => {
-        const canvas = exportCanvas?.();
-        if (!canvas) return;
+    const handleExportReady = useCallback((getCanvas: CanvasGetter) => {
+        exportCanvasRef.current = getCanvas;
+    }, []);
 
-        const download = (href: string, extension: string) => {
-            const link = document.createElement('a');
-            link.href = href;
-            link.download = `grainrad-${activeEffect}.${extension}`;
-            link.click();
-        };
+    const handleExport = useCallback(async (format: EffectSettings['format']) => {
+        const canvas = exportCanvasRef.current?.();
+        if (!canvas || !canvas.width || !canvas.height) return;
+
+        const filename = `grainrad-${activeEffect}`;
 
         if (format === 'text') {
             const asciiText = generateAsciiTextFromCanvas(canvas, settings);
-            const blob = new Blob([asciiText], { type: 'text/plain' });
-            const url = URL.createObjectURL(blob);
-            download(url, 'txt');
-            setTimeout(() => URL.revokeObjectURL(url), 0);
+            downloadBlob(new Blob([asciiText], { type: 'text/plain;charset=utf-8' }), `${filename}.txt`);
             return;
         }
 
         if (format === 'svg') {
             const pngData = canvas.toDataURL('image/png');
-            const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}"><image href="${pngData}" width="100%" height="100%"/></svg>`;
-            const blob = new Blob([svg], { type: 'image/svg+xml' });
-            const url = URL.createObjectURL(blob);
-            download(url, 'svg');
-            setTimeout(() => URL.revokeObjectURL(url), 0);
+            const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}" viewBox="0 0 ${canvas.width} ${canvas.height}"><image href="${pngData}" width="${canvas.width}" height="${canvas.height}" /></svg>`;
+            downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${filename}.svg`);
             return;
         }
 
-        if (format === 'jpg') {
-            download(canvas.toDataURL('image/jpeg', settings.quality / 100), 'jpg');
-            return;
-        }
-
-        if (format === 'gif' || format === 'mp4' || format === 'webm') {
-            // Fallback until dedicated encoders are wired.
-            download(canvas.toDataURL('image/png'), 'png');
-            return;
-        }
-
-        download(canvas.toDataURL('image/png'), 'png');
-    }, [activeEffect, exportCanvas, settings]);
+        const mimeType = format === 'jpg' ? 'image/jpeg' : 'image/png';
+        const quality = format === 'jpg' ? settings.quality / 100 : undefined;
+        const blob = await canvasToBlob(canvas, mimeType, quality);
+        downloadBlob(blob, `${filename}.${format}`);
+    }, [activeEffect, settings]);
 
     return (
         <div className="h-full min-h-0 flex flex-col bg-term-bg text-[13px] leading-tight">
@@ -104,6 +129,7 @@ export function Editor() {
                 activeEffect={activeEffect}
                 fps={fps}
                 isProcessing={isProcessing}
+                rendererName={sourceType === 'model' ? 'WebGL' : 'Canvas 2D'}
                 onReset={handleReset}
             />
 
@@ -114,18 +140,23 @@ export function Editor() {
                     onFileSelect={handleFileSelect}
                     onWebcam={handleWebcam}
                     onPresetSelect={handlePresetSelect}
-                    hasSource={!!sourceImage}
+                    hasSource={Boolean(sourceImage)}
+                    inputError={inputError}
                 />
 
                 {sourceType === 'model' ? (
-                    <ModelViewer
-                        modelUrl={sourceImage}
-                        activeEffect={activeEffect}
-                        settings={settings}
-                        onCanvasReady={setExportCanvas}
-                        onFpsUpdate={setFps}
-                        setIsProcessing={setIsProcessing}
-                    />
+                    <Suspense fallback={<div className="flex-1 bg-term-bg flex items-center justify-center text-term-text-dim">Loading 3D renderer…</div>}>
+                        <ModelViewer
+                            modelUrl={sourceImage}
+                            activeEffect={activeEffect}
+                            settings={settings}
+                            zoom={zoom}
+                            previewMode={previewMode}
+                            onCanvasReady={handleExportReady}
+                            onFpsUpdate={setFps}
+                            setIsProcessing={setIsProcessing}
+                        />
+                    </Suspense>
                 ) : (
                     <Canvas
                         sourceImage={sourceImage}
@@ -136,7 +167,7 @@ export function Editor() {
                         previewMode={previewMode}
                         onFpsUpdate={setFps}
                         setIsProcessing={setIsProcessing}
-                        onExportReady={setExportCanvas}
+                        onExportReady={handleExportReady}
                     />
                 )}
 
@@ -147,38 +178,55 @@ export function Editor() {
                     sourceImage={sourceImage}
                     previewMode={previewMode}
                     setPreviewMode={setPreviewMode}
-                    onResetSettings={() => setSettings(DEFAULT_SETTINGS)}
+                    onResetSettings={() => setSettings({ ...DEFAULT_SETTINGS })}
                     onExport={handleExport}
                 />
             </div>
 
-            <BottomBar
-                zoom={zoom}
-                setZoom={setZoom}
-            />
+            <BottomBar zoom={zoom} setZoom={setZoom} rendererName={sourceType === 'model' ? 'WebGL' : 'Canvas 2D'} />
         </div>
     );
 }
 
 function generateAsciiTextFromCanvas(canvas: HTMLCanvasElement, settings: EffectSettings): string {
-    const ctx = canvas.getContext('2d');
-    if (!ctx || !canvas.width || !canvas.height) return '';
+    const context = canvas.getContext('2d');
+    if (!context || !canvas.width || !canvas.height) return '';
 
-    const charset = settings.customCharacters || ' .:-=+*#%@';
+    const charset = getCharacterSet(settings.characterSet, settings.customCharacters);
     const step = Math.max(1, Math.floor(settings.cellSize));
-    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
     const lines: string[] = [];
 
-    for (let y = 0; y < canvas.height; y += step) {
+    for (let y = Math.floor(step / 2); y < canvas.height; y += step) {
         let line = '';
-        for (let x = 0; x < canvas.width; x += step) {
-            const i = (y * canvas.width + x) * 4;
-            const brightness = (data[i] + data[i + 1] + data[i + 2]) / (3 * 255);
-            const index = Math.min(charset.length - 1, Math.floor(brightness * charset.length));
-            line += charset[index] ?? ' ';
+        for (let x = Math.floor(step / 2); x < canvas.width; x += step) {
+            const index = (y * canvas.width + x) * 4;
+            const brightness = (data[index] * 0.2126 + data[index + 1] * 0.7152 + data[index + 2] * 0.0722) / 255;
+            const characterIndex = Math.min(charset.length - 1, Math.floor(brightness * charset.length));
+            line += charset[characterIndex] ?? ' ';
         }
-        lines.push(line);
+        lines.push(line.trimEnd());
     }
 
     return lines.join('\n');
+}
+
+function canvasToBlob(canvas: HTMLCanvasElement, mimeType: string, quality?: number): Promise<Blob> {
+    return new Promise((resolve, reject) => {
+        canvas.toBlob((blob) => {
+            if (blob) resolve(blob);
+            else reject(new Error(`The browser could not create a ${mimeType} export.`));
+        }, mimeType, quality);
+    });
+}
+
+function downloadBlob(blob: Blob, filename: string): void {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
