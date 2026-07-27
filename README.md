@@ -93,8 +93,8 @@ reads as its input source — so every 2D effect also applies to 3D content.
 | Format | Behavior |
 | ------ | -------- |
 | PNG / JPG | Raster snapshot of the processed preview canvas. |
-| Text | Plain ASCII sampled from the **source** (cell grid, charset, brightness/contrast/invert). |
-| SVG | Vector SVG of that same source-sampled character grid (not a path-trace of the pixel preview). |
+| Text | Plain ASCII sampled from the **source** (cell grid, charset, brightness/contrast/invert). An all-space result is still a valid download. |
+| SVG | Vector character grid sampled from the **source** (same path as text export). If the source cannot be sampled, falls back to a raster PNG embedded in an SVG wrapper — not a path-trace of the pixel preview. |
 
 ## Effect index
 

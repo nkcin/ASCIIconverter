@@ -19,6 +19,17 @@ describe('detectSourceType', () => {
         expect(detectSourceType(makeFile('scene.gltf', ''))).toBe('model');
     });
 
+    it('prefers model extension over a conflicting MIME', () => {
+        // Browsers sometimes mislabel GLB binaries; extension wins by design.
+        expect(detectSourceType(makeFile('hero.glb', 'image/png'))).toBe('model');
+        expect(detectSourceType(makeFile('scene.gltf', 'application/octet-stream'))).toBe('model');
+    });
+
+    it('prefers MIME over a conflicting non-model extension', () => {
+        expect(detectSourceType(makeFile('clip.png', 'video/mp4'))).toBe('video');
+        expect(detectSourceType(makeFile('frame.mp4', 'image/jpeg'))).toBe('image');
+    });
+
     it('rejects unknown types', () => {
         expect(detectSourceType(makeFile('notes.txt', 'text/plain'))).toBeNull();
         expect(detectSourceType(makeFile('archive.zip', ''))).toBeNull();

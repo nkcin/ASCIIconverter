@@ -10,7 +10,7 @@ interface RightSidebarProps {
     previewMode: PreviewMode;
     setPreviewMode: (mode: PreviewMode) => void;
     onResetSettings: () => void;
-    onExport: (format: EffectSettings['format']) => void | Promise<void>;
+    onExport: (format: EffectSettings['format']) => void | boolean | Promise<void | boolean>;
     exportError?: string | null;
 }
 

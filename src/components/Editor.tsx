@@ -1,4 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import {
+    lazy,
+    Suspense,
+    useCallback,
+    useEffect,
+    useId,
+    useRef,
+    useState,
+    type KeyboardEvent as ReactKeyboardEvent,
+    type ReactNode,
+} from 'react';
 import { BottomBar } from './BottomBar';
 import { Canvas } from './Canvas';
 import { LeftSidebar } from './LeftSidebar';
@@ -69,6 +79,11 @@ export function Editor() {
         return () => media.removeEventListener('change', onChange);
     }, []);
 
+    const closeDrawers = useCallback(() => {
+        setLeftOpen(false);
+        setRightOpen(false);
+    }, []);
+
     const handleFileSelect = useCallback((file: File) => {
         const nextSourceType = detectSourceType(file);
 
@@ -135,12 +150,13 @@ export function Editor() {
         exportHandlesRef.current = handles;
     }, []);
 
-    const handleExport = useCallback(async (format: EffectSettings['format']) => {
+    /** Returns true when a download was triggered successfully. */
+    const handleExport = useCallback(async (format: EffectSettings['format']): Promise<boolean> => {
         const handles = exportHandlesRef.current;
         const canvas = handles?.getCanvas();
         if (!canvas || !canvas.width || !canvas.height) {
             setExportError('Nothing to export yet. Load a source and wait for the preview to render.');
-            return;
+            return false;
         }
 
         const filename = `grainrad-${activeEffect}`;
@@ -149,36 +165,40 @@ export function Editor() {
         try {
             if (format === 'text') {
                 const source = handles?.getSource();
-                const asciiText = source
-                    ? generateAsciiTextFromSource(source, settings)
-                    : '';
-                if (!asciiText) {
+                if (!source) {
+                    throw new Error('Could not sample the source for a text export.');
+                }
+                const asciiText = generateAsciiTextFromSource(source, settings);
+                // null = sampling failed; empty string is a valid all-space export
+                if (asciiText === null) {
                     throw new Error('Could not sample the source for a text export.');
                 }
                 downloadBlob(new Blob([asciiText], { type: 'text/plain;charset=utf-8' }), `${filename}.txt`);
-                return;
+                return true;
             }
 
             if (format === 'svg') {
                 const source = handles?.getSource();
-                // Character-style SVG from the source grid; falls back to raster wrap.
+                // Prefer vector character grid from the source; fall back to raster wrap.
                 const svg = source
                     ? generateAsciiSvgFromSource(source, settings)
                     : canvasToSvgDocument(canvas);
-                if (!svg) {
+                if (svg === null) {
                     throw new Error('Could not create an SVG export.');
                 }
                 downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${filename}.svg`);
-                return;
+                return true;
             }
 
             const mimeType = format === 'jpg' ? 'image/jpeg' : 'image/png';
             const quality = format === 'jpg' ? settings.quality / 100 : undefined;
             const blob = await canvasToBlob(canvas, mimeType, quality);
             downloadBlob(blob, `${filename}.${format}`);
+            return true;
         } catch (reason) {
             const message = reason instanceof Error ? reason.message : 'Export failed.';
             setExportError(message);
+            return false;
         }
     }, [activeEffect, settings]);
 
@@ -265,35 +285,33 @@ export function Editor() {
                         type="button"
                         className="lg:hidden absolute inset-0 z-30 bg-black/60"
                         aria-label="Close panel"
-                        onClick={() => {
-                            setLeftOpen(false);
-                            setRightOpen(false);
-                        }}
+                        tabIndex={-1}
+                        onClick={closeDrawers}
                     />
                 )}
 
-                <div
-                    className={`lg:hidden absolute inset-y-0 left-0 z-40 transition-transform duration-200 ${
-                        leftOpen ? 'translate-x-0' : '-translate-x-full'
-                    }`}
+                <MobileDrawer
+                    open={leftOpen}
+                    side="left"
+                    label="Effects and input"
+                    onClose={closeDrawers}
                 >
                     <LeftSidebar
                         activeEffect={activeEffect}
-                        setActiveEffect={(effect) => {
-                            handleEffectChange(effect);
-                        }}
+                        setActiveEffect={handleEffectChange}
                         onFileSelect={handleFileSelect}
                         onWebcam={handleWebcam}
                         onPresetSelect={handlePresetSelect}
                         hasSource={Boolean(sourceImage)}
                         inputError={inputError}
                     />
-                </div>
+                </MobileDrawer>
 
-                <div
-                    className={`lg:hidden absolute inset-y-0 right-0 z-40 transition-transform duration-200 ${
-                        rightOpen ? 'translate-x-0' : 'translate-x-full'
-                    }`}
+                <MobileDrawer
+                    open={rightOpen}
+                    side="right"
+                    label="Settings and export"
+                    onClose={closeDrawers}
                 >
                     <RightSidebar
                         activeEffect={activeEffect}
@@ -304,17 +322,120 @@ export function Editor() {
                         setPreviewMode={setPreviewMode}
                         onResetSettings={() => setSettings({ ...DEFAULT_SETTINGS })}
                         onExport={async (format) => {
-                            await handleExport(format);
-                            setRightOpen(false);
+                            const ok = await handleExport(format);
+                            if (ok) setRightOpen(false);
                         }}
                         exportError={exportError}
                     />
-                </div>
+                </MobileDrawer>
             </div>
 
             <BottomBar zoom={zoom} setZoom={setZoom} rendererName={sourceType === 'model' ? 'WebGL' : 'Canvas 2D'} />
         </div>
     );
+}
+
+interface MobileDrawerProps {
+    open: boolean;
+    side: 'left' | 'right';
+    label: string;
+    onClose: () => void;
+    children: ReactNode;
+}
+
+function MobileDrawer({ open, side, label, onClose, children }: MobileDrawerProps) {
+    const panelRef = useRef<HTMLDivElement>(null);
+    const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+    const titleId = useId();
+
+    useEffect(() => {
+        if (!open) return;
+
+        previouslyFocusedRef.current = document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+
+        const panel = panelRef.current;
+        if (panel) {
+            // Prefer the first focusable control; fall back to the dialog itself.
+            const focusable = getFocusableElements(panel);
+            (focusable[0] ?? panel).focus();
+        }
+
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                onClose();
+                return;
+            }
+
+            if (event.key !== 'Tab' || !panelRef.current) return;
+
+            const focusable = getFocusableElements(panelRef.current);
+            if (focusable.length === 0) {
+                event.preventDefault();
+                panelRef.current.focus();
+                return;
+            }
+
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            const active = document.activeElement;
+
+            if (event.shiftKey && active === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && active === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        };
+
+        document.addEventListener('keydown', onKeyDown);
+        return () => {
+            document.removeEventListener('keydown', onKeyDown);
+            previouslyFocusedRef.current?.focus();
+        };
+    }, [open, onClose]);
+
+    const positionClass = side === 'left'
+        ? (open ? 'translate-x-0' : '-translate-x-full')
+        : (open ? 'translate-x-0' : 'translate-x-full');
+
+    return (
+        <div
+            ref={panelRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            aria-hidden={!open}
+            tabIndex={-1}
+            className={`lg:hidden absolute inset-y-0 ${side === 'left' ? 'left-0' : 'right-0'} z-40 outline-none transition-transform duration-200 ${positionClass} ${open ? 'pointer-events-auto' : 'pointer-events-none'}`}
+            onKeyDown={(event: ReactKeyboardEvent) => {
+                if (event.key === 'Escape') {
+                    event.stopPropagation();
+                    onClose();
+                }
+            }}
+        >
+            <span id={titleId} className="sr-only">{label}</span>
+            {children}
+        </div>
+    );
+}
+
+function getFocusableElements(root: HTMLElement): HTMLElement[] {
+    const selector = [
+        'a[href]',
+        'button:not([disabled])',
+        'input:not([disabled])',
+        'select:not([disabled])',
+        'textarea:not([disabled])',
+        '[tabindex]:not([tabindex="-1"])',
+    ].join(',');
+
+    return Array.from(root.querySelectorAll<HTMLElement>(selector))
+        .filter((element) => !element.hasAttribute('disabled') && element.offsetParent !== null);
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement, mimeType: string, quality?: number): Promise<Blob> {
