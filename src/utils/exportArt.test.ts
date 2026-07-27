@@ -29,9 +29,10 @@ describe('tonesToAsciiText', () => {
         expect(text).toBe(' .\n#');
     });
 
-    it('trims trailing spaces on each line', () => {
+    it('allows an all-space result after trim (valid blank export)', () => {
         const charset = ' .#';
         const tones = new Float32Array([0, 0]);
+        // Empty string is intentional — callers must not treat it as sampling failure.
         expect(tonesToAsciiText(tones, 2, 1, charset)).toBe('');
     });
 });

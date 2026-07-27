@@ -100,19 +100,24 @@ export function tonesToAsciiSvg(
 /**
  * Sample a live source into a grid and emit plain-text ASCII using the same
  * brightness/contrast/invert path as the on-screen renderer.
+ *
+ * Returns `null` only when sampling fails (no dimensions / no 2D context).
+ * An empty string is a valid export (e.g. an all-dark frame that maps only
+ * to spaces after line trimming).
  */
-export function generateAsciiTextFromSource(source: ExportSource, settings: EffectSettings): string {
+export function generateAsciiTextFromSource(source: ExportSource, settings: EffectSettings): string | null {
     const sampled = sampleSource(source, settings);
-    if (!sampled) return '';
+    if (!sampled) return null;
     return tonesToAsciiText(sampled.tones, sampled.cols, sampled.rows, sampled.charset);
 }
 
 /**
  * Sample a live source into a grid and emit a vector SVG of ASCII characters.
+ * Returns `null` only when sampling fails; a background-only SVG is still valid.
  */
-export function generateAsciiSvgFromSource(source: ExportSource, settings: EffectSettings): string {
+export function generateAsciiSvgFromSource(source: ExportSource, settings: EffectSettings): string | null {
     const sampled = sampleSource(source, settings);
-    if (!sampled) return '';
+    if (!sampled) return null;
     return tonesToAsciiSvg(
         sampled.tones,
         sampled.red,

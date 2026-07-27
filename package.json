@@ -18,11 +18,12 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc -b --pretty false",
+    "typecheck:tests": "tsc --noEmit -p tsconfig.test.json --pretty false",
     "build": "tsc -b && vite build",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "npm run lint && npm run test && npm run build",
+    "check": "npm run lint && npm run typecheck:tests && npm run test && npm run build",
     "preview": "vite preview"
   },
   "dependencies": {

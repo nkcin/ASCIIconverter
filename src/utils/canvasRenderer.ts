@@ -252,7 +252,10 @@ function drawProcessed(
     const shouldInvert = settings.invert || effect === 'invert';
     const prepared = preparePixels(pixels, cols, rows, settings, shouldInvert);
     const { tones } = prepared;
-    const now = performance.now();
+    // Freeze time-based effects (matrix rain, VHS, grain, noise overlay) when the
+    // user prefers reduced motion — covers both the 2D Canvas path and ModelViewer,
+    // which keeps rAF running for orbit controls / GL animation.
+    const now = prefersReducedMotion() ? 0 : performance.now();
 
     context.fillStyle = getBackgroundColor(settings);
     context.fillRect(0, 0, width, height);
