@@ -1,7 +1,8 @@
 import { EffectSettings, EffectType, parseHexColor } from '../types/effects';
+import { prefersReducedMotion } from './motion';
 import type { PreviewMode } from '../components/Editor';
 
-type RenderSource = HTMLImageElement | HTMLVideoElement | HTMLCanvasElement;
+export type RenderSource = HTMLImageElement | HTMLVideoElement | HTMLCanvasElement;
 
 interface RenderGrid {
     cellSize: number;
@@ -29,7 +30,13 @@ const ASCII_BLOCKS = ' \u2591\u2592\u2593\u2588';
 
 const ANIMATED_EFFECTS = new Set<EffectType>(['matrix-rain', 'vhs-glitch', 'grain', 'noise']);
 
+/**
+ * Effects that continuously re-render via rAF.
+ * Honors `prefers-reduced-motion` so those effects freeze on a single frame.
+ * Video/webcam loops are handled separately by the Canvas component.
+ */
 export function isAnimatedEffect(effect: EffectType): boolean {
+    if (prefersReducedMotion()) return false;
     return ANIMATED_EFFECTS.has(effect);
 }
 
@@ -320,7 +327,10 @@ function drawProcessed(
             break;
     }
 
-    if (settings.noiseIntensity > 0 && effect !== 'noise' && effect !== 'scanlines') {
+    // Noise overlay applies to every effect except the dedicated noise effect
+    // (which already injects noise into its base pass). Scanlines intentionally
+    // allow overlay noise so the Security Cam preset and CRT slider work.
+    if (settings.noiseIntensity > 0 && effect !== 'noise') {
         drawNoiseOverlay(context, width, height, settings.noiseIntensity, settings.noiseColor, now);
     }
     if (settings.scanlines && effect !== 'scanlines') {
@@ -742,6 +752,7 @@ function getPalette(settings: EffectSettings): PaletteColor[] {
     if (settings.colorPalette === 'sepia') {
         return ['#2b1b12', '#6b4932', '#b08b61', '#f1dfbd'].map(toPaletteColor);
     }
+    // '1bit' (and any legacy value) uses foreground / background colors
     return [settings.bgColor, settings.fgColor].map(toPaletteColor);
 }
 

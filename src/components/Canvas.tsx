@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { EffectSettings, EffectType, SourceType } from '../types/effects';
-import { CanvasEffectRenderer, isAnimatedEffect } from '../utils/canvasRenderer';
-import type { PreviewMode } from './Editor';
+import { CanvasEffectRenderer, isAnimatedEffect, type RenderSource } from '../utils/canvasRenderer';
+import type { ExportHandles, PreviewMode } from './Editor';
 
 interface CanvasProps {
     sourceImage: string | null;
@@ -12,7 +12,7 @@ interface CanvasProps {
     previewMode: PreviewMode;
     onFpsUpdate: (fps: number) => void;
     setIsProcessing: (processing: boolean) => void;
-    onExportReady: (getCanvas: () => HTMLCanvasElement | null) => void;
+    onExportReady: (handles: ExportHandles) => void;
 }
 
 export function Canvas({
@@ -40,8 +40,14 @@ export function Canvas({
     const [renderSize, setRenderSize] = useState({ width: 0, height: 0 });
 
     useEffect(() => {
-        onExportReady(() => outputCanvasRef.current);
-    }, [onExportReady]);
+        onExportReady({
+            getCanvas: () => outputCanvasRef.current,
+            getSource: (): RenderSource | null => {
+                if (sourceType === 'image') return imageRef.current;
+                return videoRef.current;
+            },
+        });
+    }, [onExportReady, sourceType]);
 
     useEffect(() => {
         let cancelled = false;

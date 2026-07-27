@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type DragEvent } from 'react';
 import { EffectType, EFFECT_CATEGORIES, PRESETS, Preset } from '../types/effects';
 
 interface LeftSidebarProps {
@@ -28,14 +28,14 @@ export function LeftSidebar({
     const [showEffects, setShowEffects] = useState(true);
     const [showPresets, setShowPresets] = useState(true);
 
-    const handleDrop = useCallback((event: React.DragEvent) => {
+    const handleDrop = useCallback((event: DragEvent) => {
         event.preventDefault();
         setIsDragging(false);
         const file = event.dataTransfer.files[0];
         if (file) onFileSelect(file);
     }, [onFileSelect]);
 
-    const handleDragOver = useCallback((event: React.DragEvent) => {
+    const handleDragOver = useCallback((event: DragEvent) => {
         event.preventDefault();
         setIsDragging(true);
     }, []);
@@ -51,7 +51,7 @@ export function LeftSidebar({
     };
 
     return (
-        <aside className="w-[264px] xl:w-[282px] shrink-0 border-r border-term-border bg-term-panel flex flex-col overflow-hidden">
+        <aside className="w-[min(282px,85vw)] xl:w-[282px] h-full shrink-0 border-r border-term-border bg-term-panel flex flex-col overflow-hidden">
             <div className="px-3 py-2 border-b border-term-border">
                 <h1 className="text-term-text-bright text-[14px] font-medium">Grainrad</h1>
                 <p className="text-term-text-dim text-[11px]">Effects Editor</p>
