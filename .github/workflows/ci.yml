@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    name: Lint, type-check, build
+    name: Lint, test, type-check, build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

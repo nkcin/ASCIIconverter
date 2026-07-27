@@ -10,7 +10,8 @@ interface RightSidebarProps {
     previewMode: PreviewMode;
     setPreviewMode: (mode: PreviewMode) => void;
     onResetSettings: () => void;
-    onExport: (format: EffectSettings['format']) => void;
+    onExport: (format: EffectSettings['format']) => void | Promise<void>;
+    exportError?: string | null;
 }
 
 export function RightSidebar({
@@ -22,6 +23,7 @@ export function RightSidebar({
     setPreviewMode,
     onResetSettings,
     onExport,
+    exportError = null,
 }: RightSidebarProps) {
     const updateSetting = <Key extends keyof EffectSettings>(key: Key, value: EffectSettings[Key]) => {
         setSettings((current) => ({ ...current, [key]: value }));
@@ -36,7 +38,7 @@ export function RightSidebar({
     const isHalftoneEffect = activeEffect === 'halftone' || activeEffect === 'halftone-cmyk' || activeEffect === 'halftone-dots';
 
     return (
-        <aside className="w-[300px] xl:w-[336px] shrink-0 border-l border-term-border bg-term-panel flex flex-col overflow-hidden">
+        <aside className="w-[min(336px,90vw)] xl:w-[336px] h-full shrink-0 border-l border-term-border bg-term-panel flex flex-col overflow-hidden">
             <div className="px-3 py-2 border-b border-term-border flex items-center justify-between">
                 <span className="text-term-text-dim text-[11px] uppercase tracking-wide">Settings</span>
                 <button type="button" onClick={onResetSettings} className="text-term-text-dim text-[11px] hover:text-term-text">
@@ -146,7 +148,6 @@ export function RightSidebar({
                                 { value: '1bit', label: 'Foreground / background' },
                                 { value: 'gameboy', label: 'Game Boy' },
                                 { value: 'sepia', label: 'Sepia' },
-                                { value: 'custom', label: 'Foreground / background' },
                             ]}
                         />
                     </SettingsSection>
@@ -190,15 +191,18 @@ export function RightSidebar({
                     </SettingsSection>
                 )}
 
-                {(activeEffect === 'noise' || activeEffect === 'scanlines') && (
-                    <SettingsSection title={activeEffect === 'noise' ? 'Digital noise' : 'CRT'}>
+                {activeEffect === 'noise' && (
+                    <SettingsSection title="Digital noise">
                         <SliderField label="Noise intensity" value={settings.noiseIntensity} min={0} max={1} step={0.01} onChange={(value) => updateSetting('noiseIntensity', value)} />
-                        {activeEffect === 'noise' && (
-                            <ToggleField label="Colored noise" checked={settings.noiseColor} onChange={(value) => updateSetting('noiseColor', value)} />
-                        )}
-                        {activeEffect === 'scanlines' && (
-                            <SliderField label="Scanline intensity" value={settings.scanlineIntensity} min={0} max={0.9} step={0.01} onChange={(value) => updateSetting('scanlineIntensity', value)} />
-                        )}
+                        <ToggleField label="Colored noise" checked={settings.noiseColor} onChange={(value) => updateSetting('noiseColor', value)} />
+                    </SettingsSection>
+                )}
+
+                {activeEffect === 'scanlines' && (
+                    <SettingsSection title="CRT">
+                        <SliderField label="Scanline intensity" value={settings.scanlineIntensity} min={0} max={0.9} step={0.01} onChange={(value) => updateSetting('scanlineIntensity', value)} />
+                        <SliderField label="Noise overlay" value={settings.noiseIntensity} min={0} max={1} step={0.01} onChange={(value) => updateSetting('noiseIntensity', value)} />
+                        <ToggleField label="Colored noise" checked={settings.noiseColor} onChange={(value) => updateSetting('noiseColor', value)} />
                     </SettingsSection>
                 )}
 
@@ -216,6 +220,14 @@ export function RightSidebar({
                     <ToggleField label="Scanline overlay" checked={settings.scanlines} onChange={(value) => updateSetting('scanlines', value)} />
                     {settings.scanlines && activeEffect !== 'scanlines' && (
                         <SliderField label="Scanline intensity" value={settings.scanlineIntensity} min={0} max={0.9} step={0.01} onChange={(value) => updateSetting('scanlineIntensity', value)} />
+                    )}
+                    {activeEffect !== 'noise' && activeEffect !== 'scanlines' && (
+                        <>
+                            <SliderField label="Noise overlay" value={settings.noiseIntensity} min={0} max={1} step={0.01} onChange={(value) => updateSetting('noiseIntensity', value)} />
+                            {settings.noiseIntensity > 0 && (
+                                <ToggleField label="Colored noise" checked={settings.noiseColor} onChange={(value) => updateSetting('noiseColor', value)} />
+                            )}
+                        </>
                     )}
                 </SettingsSection>
 
@@ -238,15 +250,28 @@ export function RightSidebar({
                 </SettingsSection>
             </div>
 
-            <div className="p-3 border-t border-term-border">
+            <div className="p-3 border-t border-term-border space-y-2">
+                {exportError && (
+                    <p className="text-red-400 text-[10px]" role="alert">{exportError}</p>
+                )}
                 <button
                     type="button"
-                    onClick={() => onExport(settings.format)}
+                    onClick={() => void onExport(settings.format)}
                     disabled={!sourceImage}
                     className={`w-full py-2 text-[12px] uppercase tracking-wide transition-colors ${sourceImage ? 'bg-term-text-bright text-term-bg hover:bg-term-accent' : 'bg-term-border text-term-text-dim cursor-not-allowed'}`}
                 >
                     Export {settings.format.toUpperCase()}
                 </button>
+                {settings.format === 'svg' && (
+                    <p className="text-term-text-dim text-[9px] leading-snug">
+                        SVG is a vector ASCII grid from the source (characters + colors), not a path trace of the pixel preview.
+                    </p>
+                )}
+                {settings.format === 'text' && (
+                    <p className="text-term-text-dim text-[9px] leading-snug">
+                        Text export samples the source brightness grid with your cell size, charset, and adjustments.
+                    </p>
+                )}
             </div>
         </aside>
     );

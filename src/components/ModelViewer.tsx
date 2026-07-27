@@ -12,7 +12,10 @@ interface ModelViewerProps {
     settings: EffectSettings;
     zoom: number;
     previewMode: PreviewMode;
-    onCanvasReady: (getCanvas: () => HTMLCanvasElement | null) => void;
+    onCanvasReady: (handles: {
+        getCanvas: () => HTMLCanvasElement | null;
+        getSource: () => HTMLCanvasElement | null;
+    }) => void;
     onFpsUpdate: (fps: number) => void;
     setIsProcessing: (processing: boolean) => void;
 }
@@ -46,7 +49,10 @@ export function ModelViewer({
     const [sceneReady, setSceneReady] = useState(false);
 
     useEffect(() => {
-        onCanvasReady(() => outputCanvasRef.current);
+        onCanvasReady({
+            getCanvas: () => outputCanvasRef.current,
+            getSource: () => rendererRef.current?.domElement ?? null,
+        });
     }, [onCanvasReady]);
 
     useEffect(() => {
@@ -186,11 +192,12 @@ export function ModelViewer({
 
                 controlsRef.current?.reset();
                 setIsLoading(false);
+                setIsProcessing(false);
             },
             undefined,
             () => {
                 if (cancelled) return;
-                setError('The 3D model could not be loaded. Embedded GLB files work best.');
+                setError('The 3D model could not be loaded. Embedded GLB files work best. Use a self-contained .glb when textures live in external files.');
                 setIsLoading(false);
                 setIsProcessing(false);
             }
