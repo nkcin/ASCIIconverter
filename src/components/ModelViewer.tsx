@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { EffectSettings, EffectType } from '../types/effects';
 import { CanvasEffectRenderer } from '../utils/canvasRenderer';
-import type { PreviewMode } from './Editor';
+import type { ExportHandles, PreviewMode } from './Editor';
 
 interface ModelViewerProps {
     modelUrl: string | null;
@@ -12,10 +12,8 @@ interface ModelViewerProps {
     settings: EffectSettings;
     zoom: number;
     previewMode: PreviewMode;
-    onCanvasReady: (handles: {
-        getCanvas: () => HTMLCanvasElement | null;
-        getSource: () => HTMLCanvasElement | null;
-    }) => void;
+    onCanvasReady: (handles: ExportHandles | null) => void;
+    onSourceError: (message: string) => void;
     onFpsUpdate: (fps: number) => void;
     setIsProcessing: (processing: boolean) => void;
 }
@@ -27,6 +25,7 @@ export function ModelViewer({
     zoom,
     previewMode,
     onCanvasReady,
+    onSourceError,
     onFpsUpdate,
     setIsProcessing,
 }: ModelViewerProps) {
@@ -47,13 +46,37 @@ export function ModelViewer({
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [sceneReady, setSceneReady] = useState(false);
+    const [loadedModelUrl, setLoadedModelUrl] = useState<string | null>(null);
+    // Derive readiness from the URL identity so replacing a loaded model makes
+    // exports/animation invalid immediately, before the loader effect runs.
+    const modelLoaded = Boolean(modelUrl && loadedModelUrl === modelUrl);
 
     useEffect(() => {
+        if (!modelLoaded) {
+            onCanvasReady(null);
+            return;
+        }
+
         onCanvasReady({
-            getCanvas: () => outputCanvasRef.current,
-            getSource: () => rendererRef.current?.domElement ?? null,
+            getCanvas: () => {
+                if (!modelLoaded) return null;
+                const outputCanvas = outputCanvasRef.current;
+                if (!outputCanvas?.width || !outputCanvas.height) return null;
+                if (previewMode === 'processed') return outputCanvas;
+
+                const renderer = rendererRef.current;
+                const scene = sceneRef.current;
+                const camera = cameraRef.current;
+                const effectRenderer = effectRendererRef.current;
+                if (!renderer || !scene || !camera || !effectRenderer) return null;
+                renderer.render(scene, camera);
+                const exportCanvas = document.createElement('canvas');
+                effectRenderer.render(exportCanvas, renderer.domElement, activeEffect, settings, 'processed');
+                return exportCanvas.width && exportCanvas.height ? exportCanvas : null;
+            },
+            getSource: () => modelLoaded ? rendererRef.current?.domElement ?? null : null,
         });
-    }, [onCanvasReady]);
+    }, [activeEffect, modelLoaded, onCanvasReady, previewMode, settings]);
 
     useEffect(() => {
         const container = containerRef.current;
@@ -78,7 +101,9 @@ export function ModelViewer({
                 powerPreference: 'high-performance',
             });
         } catch {
-            setError('WebGL is unavailable, so the 3D model cannot be displayed.');
+            const message = 'WebGL is unavailable, so the 3D model cannot be displayed.';
+            setError(message);
+            onSourceError(message);
             return;
         }
 
@@ -155,7 +180,19 @@ export function ModelViewer({
         let cancelled = false;
         setIsLoading(true);
         setError(null);
+        setLoadedModelUrl(null);
         setIsProcessing(true);
+        if (outputCanvasRef.current) {
+            outputCanvasRef.current.width = 0;
+            outputCanvasRef.current.height = 0;
+        }
+        if (modelRef.current) {
+            scene.remove(modelRef.current);
+            disposeModel(modelRef.current);
+            modelRef.current = null;
+        }
+        mixerRef.current?.stopAllAction();
+        mixerRef.current = null;
 
         const loader = new GLTFLoader();
         loader.load(
@@ -165,12 +202,6 @@ export function ModelViewer({
                     disposeModel(gltf.scene);
                     return;
                 }
-
-                if (modelRef.current) {
-                    scene.remove(modelRef.current);
-                    disposeModel(modelRef.current);
-                }
-                mixerRef.current?.stopAllAction();
 
                 const model = gltf.scene;
                 const box = new THREE.Box3().setFromObject(model);
@@ -192,21 +223,25 @@ export function ModelViewer({
 
                 controlsRef.current?.reset();
                 setIsLoading(false);
+                setLoadedModelUrl(modelUrl);
                 setIsProcessing(false);
             },
             undefined,
             () => {
                 if (cancelled) return;
-                setError('The 3D model could not be loaded. Embedded GLB files work best. Use a self-contained .glb when textures live in external files.');
+                const message = 'The 3D model could not be loaded. Embedded GLB files work best. Use a self-contained .glb when textures live in external files.';
+                setError(message);
                 setIsLoading(false);
+                setLoadedModelUrl(null);
                 setIsProcessing(false);
+                onSourceError(message);
             }
         );
 
         return () => {
             cancelled = true;
         };
-    }, [modelUrl, sceneReady, setIsProcessing]);
+    }, [modelUrl, onSourceError, sceneReady, setIsProcessing]);
 
     const animate = useCallback((timestamp: number) => {
         const renderer = rendererRef.current;
@@ -217,12 +252,20 @@ export function ModelViewer({
         const effectRenderer = effectRendererRef.current;
         if (!renderer || !scene || !camera || !controls || !outputCanvas || !effectRenderer) return;
 
-        const delta = previousFrameRef.current ? Math.min((timestamp - previousFrameRef.current) / 1000, 0.1) : 0;
-        previousFrameRef.current = timestamp;
-        mixerRef.current?.update(delta);
-        controls.update();
-        renderer.render(scene, camera);
-        effectRenderer.render(outputCanvas, renderer.domElement, activeEffect, settings, previewMode);
+        try {
+            const delta = previousFrameRef.current ? Math.min((timestamp - previousFrameRef.current) / 1000, 0.1) : 0;
+            previousFrameRef.current = timestamp;
+            mixerRef.current?.update(delta);
+            controls.update();
+            renderer.render(scene, camera);
+            effectRenderer.render(outputCanvas, renderer.domElement, activeEffect, settings, previewMode);
+        } catch (reason) {
+            outputCanvas.width = 0;
+            outputCanvas.height = 0;
+            setError(reason instanceof Error ? reason.message : 'The 3D frame could not be rendered.');
+            setIsProcessing(false);
+            return;
+        }
 
         frameCountRef.current += 1;
         if (timestamp - fpsStartRef.current >= 1000) {
@@ -232,10 +275,10 @@ export function ModelViewer({
         }
 
         animationRef.current = requestAnimationFrame(animate);
-    }, [activeEffect, onFpsUpdate, previewMode, settings]);
+    }, [activeEffect, onFpsUpdate, previewMode, setIsProcessing, settings]);
 
     useEffect(() => {
-        if (!modelUrl || !sceneReady || error) {
+        if (!modelUrl || !sceneReady || !modelLoaded || error) {
             onFpsUpdate(0);
             return;
         }
@@ -243,13 +286,15 @@ export function ModelViewer({
         previousFrameRef.current = 0;
         fpsStartRef.current = performance.now();
         frameCountRef.current = 0;
+        setIsProcessing(true);
         animationRef.current = requestAnimationFrame(animate);
 
         return () => {
             if (animationRef.current) cancelAnimationFrame(animationRef.current);
             animationRef.current = 0;
+            setIsProcessing(false);
         };
-    }, [animate, error, modelUrl, onFpsUpdate, sceneReady]);
+    }, [animate, error, modelLoaded, modelUrl, onFpsUpdate, sceneReady, setIsProcessing]);
 
     useEffect(() => () => setIsProcessing(false), [setIsProcessing]);
 
@@ -257,6 +302,8 @@ export function ModelViewer({
         <main ref={containerRef} className="flex-1 min-w-0 min-h-0 relative overflow-hidden bg-term-bg">
             <canvas
                 ref={outputCanvasRef}
+                width={0}
+                height={0}
                 className="absolute inset-0 w-full h-full object-contain pointer-events-none"
                 style={{ imageRendering: 'pixelated' }}
                 aria-label={`${activeEffect} effect preview of the 3D model`}

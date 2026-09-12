@@ -9,6 +9,8 @@ describe('parseHexColor', () => {
 
     it('rejects invalid input', () => {
         expect(parseHexColor('#fff')).toBeNull();
+        expect(parseHexColor('#0g0000')).toBeNull();
+        expect(parseHexColor('12#3456')).toBeNull();
         expect(parseHexColor('not-a-color')).toBeNull();
     });
 });

@@ -54,4 +54,19 @@ describe('tonesToAsciiSvg', () => {
         expect(svg).toContain('<text');
         expect(svg).toContain('fill="rgb(0,255,0)"');
     });
+
+    it('escapes custom characters that are special in XML', () => {
+        const tones = new Float32Array([0, 1]);
+        const channels = new Uint8ClampedArray([255, 255]);
+        const svg = tonesToAsciiSvg(tones, channels, channels, channels, 2, 1, 8, {
+            ...DEFAULT_SETTINGS,
+            characterSet: 'custom',
+            customCharacters: '<&',
+        });
+
+        expect(svg).toContain('>&lt;</text>');
+        expect(svg).toContain('>&amp;</text>');
+        expect(svg).not.toContain('><</text>');
+        expect(svg).not.toContain('>&</text>');
+    });
 });

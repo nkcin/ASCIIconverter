@@ -126,6 +126,7 @@ export interface EffectSettings {
   grainIntensity: number;
   grainSize: number;
   noiseIntensity: number;
+  noiseOverlayIntensity: number;
   noiseColor: boolean;
 
   // ===== Post-processing =====
@@ -190,11 +191,11 @@ export const DEFAULT_SETTINGS: EffectSettings = {
   ditherAlgorithm: 'bayer',
   colorPalette: '1bit',
 
-  // Grain/Noise (grain intensity only affects the grain effect;
-  // noiseIntensity is also used as a global post-process overlay)
+  // Grain/Noise
   grainIntensity: 0.4,
   grainSize: 1.0,
-  noiseIntensity: 0.0,
+  noiseIntensity: 0.3,
+  noiseOverlayIntensity: 0.0,
   noiseColor: false,
 
   // Post-processing
@@ -388,7 +389,7 @@ export const PRESETS: Preset[] = [
     effect: 'scanlines',
     settings: {
       scanlineIntensity: 0.3,
-      noiseIntensity: 0.2,
+      noiseOverlayIntensity: 0.2,
       contrast: 20,
     },
   },
@@ -435,8 +436,9 @@ export interface RGB {
  * Parse hex color to RGB
  */
 export function parseHexColor(hex: string): RGB | null {
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) return null;
+  const match = /^#?([0-9a-fA-F]{6})$/.exec(hex);
+  if (!match) return null;
+  const clean = match[1];
   const r = parseInt(clean.slice(0, 2), 16);
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);

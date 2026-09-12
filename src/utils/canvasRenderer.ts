@@ -118,6 +118,12 @@ export class CanvasEffectRenderer {
             outputContext.beginPath();
             outputContext.rect(0, 0, splitX, height);
             outputContext.clip();
+            // A fully opaque effect should match processed mode exactly. Clear the
+            // original from the processed half so transparent effect backgrounds do
+            // not reveal the source only in split view.
+            if (effectOpacity >= 1) {
+                outputContext.clearRect(0, 0, splitX, height);
+            }
             outputContext.globalAlpha = effectOpacity;
             outputContext.filter = filter;
             outputContext.drawImage(this.processedCanvas, 0, 0);
@@ -333,8 +339,8 @@ function drawProcessed(
     // Noise overlay applies to every effect except the dedicated noise effect
     // (which already injects noise into its base pass). Scanlines intentionally
     // allow overlay noise so the Security Cam preset and CRT slider work.
-    if (settings.noiseIntensity > 0 && effect !== 'noise') {
-        drawNoiseOverlay(context, width, height, settings.noiseIntensity, settings.noiseColor, now);
+    if (settings.noiseOverlayIntensity > 0 && effect !== 'noise') {
+        drawNoiseOverlay(context, width, height, settings.noiseOverlayIntensity, settings.noiseColor, now);
     }
     if (settings.scanlines && effect !== 'scanlines') {
         drawScanlines(context, width, height, settings.scanlineIntensity);
@@ -395,8 +401,25 @@ function drawEdges(
 ): void {
     for (let y = 1; y < rows - 1; y++) {
         for (let x = 1; x < cols - 1; x++) {
-            const gx = prepared.tones[y * cols + x + 1] - prepared.tones[y * cols + x - 1];
-            const gy = prepared.tones[(y + 1) * cols + x] - prepared.tones[(y - 1) * cols + x];
+            const topLeft = prepared.tones[(y - 1) * cols + x - 1];
+            const top = prepared.tones[(y - 1) * cols + x];
+            const topRight = prepared.tones[(y - 1) * cols + x + 1];
+            const left = prepared.tones[y * cols + x - 1];
+            const right = prepared.tones[y * cols + x + 1];
+            const bottomLeft = prepared.tones[(y + 1) * cols + x - 1];
+            const bottom = prepared.tones[(y + 1) * cols + x];
+            const bottomRight = prepared.tones[(y + 1) * cols + x + 1];
+            // Normalize the classic Sobel kernels by four so the existing 0–1
+            // threshold control keeps a useful, predictable range.
+            const gx = (
+                -topLeft + topRight
+                - 2 * left + 2 * right
+                - bottomLeft + bottomRight
+            ) / 4;
+            const gy = (
+                -topLeft - 2 * top - topRight
+                + bottomLeft + 2 * bottom + bottomRight
+            ) / 4;
             const strength = Math.hypot(gx, gy);
             if (strength < settings.threshold) continue;
 
@@ -605,12 +628,15 @@ function drawHalftoneDots(
     cellSize: number,
     settings: EffectSettings
 ): void {
+    const maxRadius = clamp(settings.dotSize / 2, 0.5, cellSize * 0.48);
     forEachCell(cols, rows, (x, y, index) => {
-        const width = Math.max(1, (1 - prepared.tones[index]) * cellSize * 0.85);
-        const lineHeight = Math.max(1, cellSize * 0.16);
-        const centerX = x * cellSize + cellSize / 2 + (y % 2 ? cellSize * 0.08 : 0);
+        const radius = Math.max(0.1, (1 - prepared.tones[index]) * maxRadius);
+        const centerX = x * cellSize + cellSize / 2;
+        const centerY = y * cellSize + cellSize / 2;
         context.fillStyle = settings.colored ? colorFor(prepared, index, settings) : settings.fgColor;
-        context.fillRect(centerX - width / 2, y * cellSize + cellSize / 2 - lineHeight / 2, width, lineHeight);
+        context.beginPath();
+        context.arc(centerX, centerY, radius, 0, Math.PI * 2);
+        context.fill();
     });
 }
 
@@ -882,9 +908,6 @@ function drawVhs(
     const lineY = Math.floor(hash(Math.floor(time * 8), rows, 4) * rows) * cellSize;
     context.fillStyle = `rgba(255,255,255,${settings.trackingNoise * 0.35})`;
     context.fillRect(0, lineY, cols * cellSize, Math.max(1, cellSize));
-    if (settings.scanlines) {
-        drawScanlines(context, cols * cellSize, rows * cellSize, settings.scanlineIntensity);
-    }
 }
 
 function drawGrain(

@@ -19,9 +19,16 @@ function ensureReducedMotionListener(): void {
     try {
         const query = window.matchMedia('(prefers-reduced-motion: reduce)');
         reducedMotion = query.matches;
-        query.addEventListener('change', (event) => {
+        const onChange = (event: MediaQueryListEvent | MediaQueryList) => {
             reducedMotion = event.matches;
-        });
+        };
+
+        if (typeof query.addEventListener === 'function') {
+            query.addEventListener('change', onChange);
+        } else if (typeof query.addListener === 'function') {
+            // Safari < 14 exposes the older MediaQueryList listener API.
+            query.addListener(onChange);
+        }
         listenerAttached = true;
     } catch {
         reducedMotion = false;

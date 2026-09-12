@@ -47,7 +47,7 @@ export default defineConfig({
             },
             workbox: {
                 cleanupOutdatedCaches: true,
-                globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
+                globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest,woff,woff2}'],
             },
         }),
     ],

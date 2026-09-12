@@ -14,15 +14,23 @@ describe('prefersReducedMotion', () => {
         expect(prefersReducedMotion()).toBe(false);
     });
 
-    it('initializes from matchMedia when available', () => {
-        // Re-import path is already evaluated; use the test override path above
-        // for deterministic behavior. matchMedia wiring is covered by ensuring
-        // the helper stays callable without throwing under a stubbed window.
+    it('supports legacy MediaQueryList listeners and tracks changes', async () => {
+        let listener: ((event: { matches: boolean }) => void) | undefined;
+        const addListener = vi.fn((nextListener: (event: { matches: boolean }) => void) => {
+            listener = nextListener;
+        });
         const matchMedia = vi.fn().mockReturnValue({
-            matches: false,
-            addEventListener: vi.fn(),
+            matches: true,
+            addListener,
         });
         vi.stubGlobal('window', { matchMedia });
-        expect(typeof prefersReducedMotion()).toBe('boolean');
+        vi.resetModules();
+
+        const motion = await import('./motion');
+        expect(motion.prefersReducedMotion()).toBe(true);
+        expect(addListener).toHaveBeenCalledOnce();
+
+        listener?.({ matches: false });
+        expect(motion.prefersReducedMotion()).toBe(false);
     });
 });

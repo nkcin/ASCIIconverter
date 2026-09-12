@@ -19,6 +19,12 @@ describe('detectSourceType', () => {
         expect(detectSourceType(makeFile('scene.gltf', ''))).toBe('model');
     });
 
+    it('falls back to the final extension for generic drag/drop MIME types', () => {
+        expect(detectSourceType(makeFile('archive.final.PNG', 'application/octet-stream'))).toBe('image');
+        expect(detectSourceType(makeFile('capture.backup.MOV', 'application/octet-stream'))).toBe('video');
+        expect(detectSourceType(makeFile('scene.backup.GLB', 'application/octet-stream'))).toBe('model');
+    });
+
     it('prefers model extension over a conflicting MIME', () => {
         // Browsers sometimes mislabel GLB binaries; extension wins by design.
         expect(detectSourceType(makeFile('hero.glb', 'image/png'))).toBe('model');
@@ -33,5 +39,7 @@ describe('detectSourceType', () => {
     it('rejects unknown types', () => {
         expect(detectSourceType(makeFile('notes.txt', 'text/plain'))).toBeNull();
         expect(detectSourceType(makeFile('archive.zip', ''))).toBeNull();
+        expect(detectSourceType(makeFile('scene.gltf.exe', 'application/octet-stream'))).toBeNull();
+        expect(detectSourceType(makeFile('', ''))).toBeNull();
     });
 });

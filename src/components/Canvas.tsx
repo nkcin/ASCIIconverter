@@ -12,7 +12,8 @@ interface CanvasProps {
     previewMode: PreviewMode;
     onFpsUpdate: (fps: number) => void;
     setIsProcessing: (processing: boolean) => void;
-    onExportReady: (handles: ExportHandles) => void;
+    onExportReady: (handles: ExportHandles | null) => void;
+    onSourceError: (message: string) => void;
 }
 
 export function Canvas({
@@ -25,6 +26,7 @@ export function Canvas({
     onFpsUpdate,
     setIsProcessing,
     onExportReady,
+    onSourceError,
 }: CanvasProps) {
     const outputCanvasRef = useRef<HTMLCanvasElement>(null);
     const imageRef = useRef<HTMLImageElement | null>(null);
@@ -40,19 +42,46 @@ export function Canvas({
     const [renderSize, setRenderSize] = useState({ width: 0, height: 0 });
 
     useEffect(() => {
+        const source = sourceType === 'image' ? imageRef.current : videoRef.current;
+        const sourceMatchesSelection = sourceType === 'image'
+            ? imageRef.current?.src === sourceImage
+            : sourceType === 'video'
+                ? videoRef.current?.src === sourceImage
+                : sourceType === 'webcam' && Boolean(videoRef.current);
+
+        if (!sourceImage || isLoading || error || !dimensions.width || !dimensions.height || !source || !sourceMatchesSelection) {
+            onExportReady(null);
+            return;
+        }
+
         onExportReady({
-            getCanvas: () => outputCanvasRef.current,
+            getCanvas: () => {
+                const outputCanvas = outputCanvasRef.current;
+                if (!outputCanvas?.width || !outputCanvas.height) return null;
+                if (previewMode === 'processed') return outputCanvas;
+
+                const source = sourceType === 'image' ? imageRef.current : videoRef.current;
+                if (!source) return null;
+                if (!rendererRef.current) rendererRef.current = new CanvasEffectRenderer();
+                const exportCanvas = document.createElement('canvas');
+                rendererRef.current.render(exportCanvas, source, activeEffect, settings, 'processed');
+                return exportCanvas.width && exportCanvas.height ? exportCanvas : null;
+            },
             getSource: (): RenderSource | null => {
                 if (sourceType === 'image') return imageRef.current;
                 return videoRef.current;
             },
         });
-    }, [onExportReady, sourceType]);
+    }, [activeEffect, dimensions.height, dimensions.width, error, isLoading, onExportReady, previewMode, settings, sourceImage, sourceType]);
 
     useEffect(() => {
         let cancelled = false;
         imageRef.current = null;
         videoRef.current = null;
+        if (outputCanvasRef.current) {
+            outputCanvasRef.current.width = 0;
+            outputCanvasRef.current.height = 0;
+        }
         setDimensions({ width: 0, height: 0 });
         setRenderSize({ width: 0, height: 0 });
         setError(null);
@@ -77,8 +106,10 @@ export function Canvas({
             };
             image.onerror = () => {
                 if (cancelled) return;
-                setError('The selected image could not be loaded.');
+                const message = 'The selected image could not be loaded.';
+                setError(message);
                 setIsLoading(false);
+                onSourceError(message);
             };
             image.src = sourceImage;
 
@@ -101,13 +132,18 @@ export function Canvas({
                 setDimensions({ width: video.videoWidth, height: video.videoHeight });
                 setIsLoading(false);
                 void video.play().catch(() => {
-                    if (!cancelled) setError('The video could not start playing.');
+                    if (cancelled) return;
+                    const message = 'The video could not start playing.';
+                    setError(message);
+                    onSourceError(message);
                 });
             };
             video.onerror = () => {
                 if (cancelled) return;
-                setError('The selected video could not be loaded.');
+                const message = 'The selected video could not be loaded.';
+                setError(message);
                 setIsLoading(false);
+                onSourceError(message);
             };
             video.src = sourceImage;
             video.load();
@@ -120,7 +156,7 @@ export function Canvas({
                 if (videoRef.current === video) videoRef.current = null;
             };
         }
-    }, [sourceImage, sourceType]);
+    }, [onSourceError, sourceImage, sourceType]);
 
     useEffect(() => {
         if (sourceType !== 'webcam') return;
@@ -134,7 +170,9 @@ export function Canvas({
 
         const startWebcam = async () => {
             if (!navigator.mediaDevices?.getUserMedia) {
-                setError('Webcam capture is not supported by this browser.');
+                const message = 'Webcam capture is not supported by this browser.';
+                setError(message);
+                onSourceError(message);
                 return;
             }
 
@@ -155,13 +193,20 @@ export function Canvas({
                     videoRef.current = video;
                     setDimensions({ width: video.videoWidth, height: video.videoHeight });
                     setIsLoading(false);
-                    void video.play();
+                    void video.play().catch(() => {
+                        if (cancelled) return;
+                        const message = 'The webcam stream could not start playing.';
+                        setError(message);
+                        onSourceError(message);
+                    });
                 };
             } catch (reason) {
                 if (cancelled) return;
                 const denied = reason instanceof DOMException && reason.name === 'NotAllowedError';
-                setError(denied ? 'Webcam permission was denied.' : 'The webcam could not be opened.');
+                const message = denied ? 'Webcam permission was denied.' : 'The webcam could not be opened.';
+                setError(message);
                 setIsLoading(false);
+                onSourceError(message);
             }
         };
 
@@ -174,7 +219,7 @@ export function Canvas({
             stream?.getTracks().forEach((track) => track.stop());
             if (videoRef.current === video) videoRef.current = null;
         };
-    }, [sourceType]);
+    }, [onSourceError, sourceType]);
 
     const render = useCallback(() => {
         const canvas = outputCanvasRef.current;
@@ -191,6 +236,9 @@ export function Canvas({
             ));
             setError(null);
         } catch (reason) {
+            canvas.width = 0;
+            canvas.height = 0;
+            setRenderSize({ width: 0, height: 0 });
             setError(reason instanceof Error ? reason.message : 'The frame could not be rendered.');
             setIsProcessing(false);
             return;
@@ -242,7 +290,7 @@ export function Canvas({
     const scaledHeight = renderSize.height * zoom / 100;
 
     return (
-        <main className="flex-1 min-w-0 min-h-0 bg-term-bg overflow-auto p-2 relative">
+        <main className="flex-1 min-w-0 min-h-0 bg-term-bg overflow-auto p-3 sm:p-4 relative">
             {isLoading && (
                 <div className="absolute inset-0 flex items-center justify-center bg-term-bg/80 z-10" role="status">
                     <div className="text-term-text-dim text-sm">Loading…</div>
@@ -254,10 +302,10 @@ export function Canvas({
                 </div>
             )}
             {!sourceImage && !isLoading && (
-                <div className="min-h-full flex items-center justify-center text-center">
-                    <div>
-                        <p className="text-term-text-dim text-[18px] mb-1">Waiting for input</p>
-                        <p className="text-term-text-dim text-[14px] opacity-60">Drop a file or choose a capture source</p>
+                <div className="min-h-full flex items-center justify-center text-center px-6">
+                    <div className="max-w-sm">
+                        <p className="text-term-text text-[17px] font-medium mb-1.5">Waiting for input</p>
+                        <p className="text-term-text-dim text-[12px] leading-relaxed">Drop a file or choose a capture source from the effects panel.</p>
                     </div>
                 </div>
             )}
@@ -269,6 +317,8 @@ export function Canvas({
                 >
                     <canvas
                         ref={outputCanvasRef}
+                        width={0}
+                        height={0}
                         className="block w-full h-full"
                         style={{ imageRendering: 'pixelated' }}
                         aria-label={`${activeEffect} effect preview`}

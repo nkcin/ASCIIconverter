@@ -27,6 +27,7 @@ import {
     generateAsciiTextFromSource,
     type ExportSource,
 } from '../utils/exportArt';
+import { replaceObjectUrl } from '../utils/objectUrl';
 import { detectSourceType } from '../utils/sourceType';
 
 export type PreviewMode = 'processed' | 'split' | 'original';
@@ -37,8 +38,6 @@ export interface ExportHandles {
 }
 
 const ModelViewer = lazy(() => import('./ModelViewer').then((module) => ({ default: module.ModelViewer })));
-
-const NOISE_EFFECT_DEFAULT = 0.3;
 
 export function Editor() {
     const [sourceImage, setSourceImage] = useState<string | null>(null);
@@ -51,6 +50,7 @@ export function Editor() {
     const [previewMode, setPreviewMode] = useState<PreviewMode>('processed');
     const [inputError, setInputError] = useState<string | null>(null);
     const [exportError, setExportError] = useState<string | null>(null);
+    const [canExport, setCanExport] = useState(false);
     const [leftOpen, setLeftOpen] = useState(false);
     const [rightOpen, setRightOpen] = useState(false);
     const sourceUrlRef = useRef<string | null>(null);
@@ -92,8 +92,20 @@ export function Editor() {
             return;
         }
 
-        revokeSourceUrl();
-        const url = URL.createObjectURL(file);
+        let url: string;
+        try {
+            // Create the replacement URL before releasing the current one. If the
+            // browser refuses the new Blob/File, keep the existing source usable.
+            url = replaceObjectUrl(file, sourceUrlRef.current);
+        } catch {
+            setInputError('The selected file could not be opened.');
+            return;
+        }
+
+        // Invalidate export access synchronously so a click during the next
+        // renderer load cannot read the previous image/video/model frame.
+        exportHandlesRef.current = null;
+        setCanExport(false);
         sourceUrlRef.current = url;
         setInputError(null);
         setExportError(null);
@@ -101,9 +113,18 @@ export function Editor() {
         setSourceImage(url);
         setFps(0);
         setLeftOpen(false);
-    }, [revokeSourceUrl]);
+    }, []);
 
     const handleWebcam = useCallback(() => {
+        // Re-selecting an already-active webcam is a no-op. Clearing the handles in
+        // that case would disable exports without causing Canvas to remount/rebind.
+        if (sourceType === 'webcam' && sourceImage === 'webcam') {
+            setLeftOpen(false);
+            return;
+        }
+
+        exportHandlesRef.current = null;
+        setCanExport(false);
         revokeSourceUrl();
         setInputError(null);
         setExportError(null);
@@ -111,7 +132,7 @@ export function Editor() {
         setSourceImage('webcam');
         setFps(0);
         setLeftOpen(false);
-    }, [revokeSourceUrl]);
+    }, [revokeSourceUrl, sourceImage, sourceType]);
 
     const handleReset = useCallback(() => {
         revokeSourceUrl();
@@ -126,35 +147,50 @@ export function Editor() {
         setInputError(null);
         setExportError(null);
         exportHandlesRef.current = null;
+        setCanExport(false);
+    }, [revokeSourceUrl]);
+
+    const handleSourceError = useCallback((message: string) => {
+        exportHandlesRef.current = null;
+        setCanExport(false);
+        revokeSourceUrl();
+        setSourceImage(null);
+        setSourceType(null);
+        setFps(0);
+        setIsProcessing(false);
+        setInputError(message);
+        setExportError(null);
     }, [revokeSourceUrl]);
 
     const handleEffectChange = useCallback((effect: EffectType) => {
         setActiveEffect(effect);
-        // Give noise a visible default when first selected; grain uses DEFAULT_SETTINGS.grainIntensity.
-        if (effect === 'noise') {
-            setSettings((current) => (
-                current.noiseIntensity > 0
-                    ? current
-                    : { ...current, noiseIntensity: NOISE_EFFECT_DEFAULT }
-            ));
-        }
     }, []);
 
     const handlePresetSelect = useCallback((preset: Preset) => {
         setActiveEffect(preset.effect);
-        setSettings((current) => ({ ...current, ...preset.settings }));
+        setSettings((current) => ({
+            ...DEFAULT_SETTINGS,
+            format: current.format,
+            quality: current.quality,
+            ...preset.settings,
+        }));
         setLeftOpen(false);
     }, []);
 
-    const handleExportReady = useCallback((handles: ExportHandles) => {
+    const handleResetSettings = useCallback(() => {
+        setSettings({ ...DEFAULT_SETTINGS });
+        setExportError(null);
+    }, []);
+
+    const handleExportReady = useCallback((handles: ExportHandles | null) => {
         exportHandlesRef.current = handles;
+        setCanExport(Boolean(handles));
     }, []);
 
     /** Returns true when a download was triggered successfully. */
     const handleExport = useCallback(async (format: EffectSettings['format']): Promise<boolean> => {
         const handles = exportHandlesRef.current;
-        const canvas = handles?.getCanvas();
-        if (!canvas || !canvas.width || !canvas.height) {
+        if (!handles) {
             setExportError('Nothing to export yet. Load a source and wait for the preview to render.');
             return false;
         }
@@ -180,16 +216,29 @@ export function Editor() {
             if (format === 'svg') {
                 const source = handles?.getSource();
                 // Prefer vector character grid from the source; fall back to raster wrap.
-                const svg = source
-                    ? generateAsciiSvgFromSource(source, settings)
-                    : canvasToSvgDocument(canvas);
+                let svg: string | null = null;
+                if (source) {
+                    try {
+                        svg = generateAsciiSvgFromSource(source, settings);
+                    } catch {
+                        svg = null;
+                    }
+                }
                 if (svg === null) {
-                    throw new Error('Could not create an SVG export.');
+                    const canvas = handles.getCanvas();
+                    if (!canvas || !canvas.width || !canvas.height) {
+                        throw new Error('Nothing to export yet. Load a source and wait for the preview to render.');
+                    }
+                    svg = canvasToSvgDocument(canvas);
                 }
                 downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${filename}.svg`);
                 return true;
             }
 
+            const canvas = handles.getCanvas();
+            if (!canvas || !canvas.width || !canvas.height) {
+                throw new Error('Nothing to export yet. Load a source and wait for the preview to render.');
+            }
             const mimeType = format === 'jpg' ? 'image/jpeg' : 'image/png';
             const quality = format === 'jpg' ? settings.quality / 100 : undefined;
             const blob = await canvasToBlob(canvas, mimeType, quality);
@@ -247,6 +296,7 @@ export function Editor() {
                             zoom={zoom}
                             previewMode={previewMode}
                             onCanvasReady={handleExportReady}
+                            onSourceError={handleSourceError}
                             onFpsUpdate={setFps}
                             setIsProcessing={setIsProcessing}
                         />
@@ -262,6 +312,7 @@ export function Editor() {
                         onFpsUpdate={setFps}
                         setIsProcessing={setIsProcessing}
                         onExportReady={handleExportReady}
+                        onSourceError={handleSourceError}
                     />
                 )}
 
@@ -270,10 +321,10 @@ export function Editor() {
                         activeEffect={activeEffect}
                         settings={settings}
                         setSettings={setSettings}
-                        sourceImage={sourceImage}
+                        canExport={canExport}
                         previewMode={previewMode}
                         setPreviewMode={setPreviewMode}
-                        onResetSettings={() => setSettings({ ...DEFAULT_SETTINGS })}
+                        onResetSettings={handleResetSettings}
                         onExport={handleExport}
                         exportError={exportError}
                     />
@@ -317,10 +368,10 @@ export function Editor() {
                         activeEffect={activeEffect}
                         settings={settings}
                         setSettings={setSettings}
-                        sourceImage={sourceImage}
+                        canExport={canExport}
                         previewMode={previewMode}
                         setPreviewMode={setPreviewMode}
-                        onResetSettings={() => setSettings({ ...DEFAULT_SETTINGS })}
+                        onResetSettings={handleResetSettings}
                         onExport={async (format) => {
                             const ok = await handleExport(format);
                             if (ok) setRightOpen(false);
@@ -410,7 +461,7 @@ function MobileDrawer({ open, side, label, onClose, children }: MobileDrawerProp
             aria-labelledby={titleId}
             aria-hidden={!open}
             tabIndex={-1}
-            className={`lg:hidden absolute inset-y-0 ${side === 'left' ? 'left-0' : 'right-0'} z-40 outline-none transition-transform duration-200 ${positionClass} ${open ? 'pointer-events-auto' : 'pointer-events-none'}`}
+            className={`lg:hidden absolute inset-y-0 ${side === 'left' ? 'left-0' : 'right-0'} z-40 outline-none transition-transform duration-200 ${positionClass} ${open ? 'visible pointer-events-auto' : 'invisible pointer-events-none'}`}
             onKeyDown={(event: ReactKeyboardEvent) => {
                 if (event.key === 'Escape') {
                     event.stopPropagation();
